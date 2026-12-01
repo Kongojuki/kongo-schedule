@@ -1029,6 +1029,19 @@ const jobById   = id => DB.jobs.find(j => j.id === id);
 /* v4.4：一覧は「更新日時（なければ作成日）」が新しいものを上に */
 const recentKey = r => String((r && (r._u || r.created)) || '');
 const byRecent  = (a,b) => recentKey(b).localeCompare(recentKey(a));
+/* v5.0：案件一覧は受付№の数字が大きい順（同じ番号・番号なしは更新が新しい順） */
+const codeNum = j => { const m = String((j && j.code) || '').match(/(\d+)\D*$/); return m ? +m[1] : -1; };
+const byCodeDesc = (a,b) => (codeNum(b) - codeNum(a)) || byRecent(a,b);
+/* v5.0：受付日（データ作成日）の表示。「12/1(火)」形式、今年以外は年も付ける。登録時刻があれば時刻も返す */
+function jCreated(j, withTime){
+  const c = String((j && j.created) || ''); const m = c.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if(!m) return '';
+  const d = new Date(+m[1], +m[2]-1, +m[3]);
+  let s = (+m[1] !== new Date().getFullYear() ? m[1]+'/' : '') + (+m[2])+'/'+(+m[3])+'('+WD[d.getDay()]+')';
+  const at = withTime && j.createdAt ? asDate(j.createdAt) : null;
+  if(at && iso(at) === c) s += ' ' + jTime(j.createdAt);
+  return s;
+}
 const liveJobs  = () => DB.jobs.filter(j => !j.del);       /* 削除済みを除いた案件 */
 /* v4.6：ToDoを作成しても案件は一覧に残す（旧版で「ToDoへ移した」案件も一覧に戻る） */
 const queueJobs = () => DB.jobs.filter(j => !j.del);
@@ -1885,7 +1898,7 @@ const VIEWS = [
   {id:'cfg',   label:'設定',         ic:'⚙', sub:'担当者・移動時間・テンプレート'},
   {id:'admin', label:'管理',         ic:'🔒', sub:'削除済み・履歴の確認（管理者のみ）'}
 ];
-const S = { view:'board', mode:'all', me:'', date: today(), month: today().slice(0,7), wkStart: null, todoF:{cat:'all', scope:'all', who:'all', tab:'open'}, jobF:{st:'all', q:''}, admQ:'', sideOpen:false, vmenu:false };
+const S = { view:'board', mode:'all', me:'', date: today(), month: today().slice(0,7), wkStart: null, todoF:{cat:'all', scope:'all', who:'all', tab:'open'}, jobF:{st:'all', sts:[], q:''}, admQ:'', sideOpen:false, vmenu:false };
 S.wkStart = addD(S.date, -((parseD(S.date).getDay()+6)%7));
 S.mode = DB.cfg.mode || 'all';
 S.me   = DB.cfg.me || (activeStaff()[0]||{}).id || '';
@@ -1956,7 +1969,7 @@ function render(){
           '<option value="">未設定</option>' +
           activeStaff().map(s => '<option value="'+s.id+'"'+(actor()===s.id?' selected':'')+'>'+esc(s.name)+'</option>').join('') +
         '</select></div>' +
-      '<div class="side-foot"><span>試作版 v4.9</span><span id="syncst"></span>' +
+      '<div class="side-foot"><span>試作版 v5.0</span><span id="syncst"></span>' +
         '<button onclick="toggleTheme()" title="表示切替">◐</button></div>' +
     '</aside>' +
     '<div class="main">' +
@@ -2787,16 +2800,31 @@ function jobsFooterHtml(){
       '</div></section>';
   return h + delListHtml(false);
 }
+/* v5.0：パイプラインの工程ボタンは押すたびに選択／解除（複数同時に選べる） */
+function jobStageF(k){
+  const a = S.jobF.sts || [];
+  S.jobF.sts = a.indexOf(k) >= 0 ? a.filter(x => x !== k) : a.concat([k]);
+  S.jobF.st = 'all'; viewJobs();
+}
+/* プルダウンは1つだけ選ぶ（工程を選ぶと複数選択は解除して、その工程だけにする） */
+function jobSelF(v){
+  if(v === '__multi') return;
+  if(STAGE_KEYS.indexOf(v) >= 0){ S.jobF.sts = [v]; S.jobF.st = 'all'; }
+  else { S.jobF.sts = []; S.jobF.st = v; }
+  viewJobs();
+}
 function viewJobs(keepFocus){
-  let list = visibleJobs().slice().reverse().sort(byRecent);
+  let list = visibleJobs().slice().reverse().sort(byCodeDesc);
   /* v4.2：完了した案件は通常の一覧から外し、下の「完了した案件」ボックスに入れる（工程で「案件完了」を選んだときだけ一覧にも出す） */
-  if(S.jobF.st !== '案件完了') list = list.filter(j => j.status !== '案件完了');
-  if(S.jobF.st !== 'all'){
+  /* v5.0：工程は複数同時に選べる（S.jobF.sts）。選んだ工程のどれかに当てはまる案件を表示 */
+  const sts = S.jobF.sts = S.jobF.sts || [];
+  if(sts.indexOf('案件完了') < 0) list = list.filter(j => j.status !== '案件完了');
+  if(sts.length) list = list.filter(j => sts.indexOf(j.status) >= 0);
+  else if(S.jobF.st !== 'all'){
     if(S.jobF.st === 'open')      list = list.filter(j => OPEN_STAGES.indexOf(j.status) >= 0);
     else if(S.jobF.st === 'stuck')list = list.filter(isStuck);
     else if(S.jobF.st === 'unbil')list = list.filter(isUnbilled);
     else if(S.jobF.st === 'unpaid')list = list.filter(isUnpaid);
-    else list = list.filter(j => j.status === S.jobF.st);
   }
   if(S.jobF.q) list = list.filter(j => (j.customer+j.title+j.address+j.code).indexOf(S.jobF.q) >= 0);
 
@@ -2806,10 +2834,11 @@ function viewJobs(keepFocus){
 
   document.getElementById('body').innerHTML =
     '<section class="panel"><header><h2>案件パイプライン</h2>' +
-      '<span class="hint">受付から入金まで。クリックで絞り込み</span></header>' +
+      '<span class="hint">受付から入金まで。クリックで絞り込み（複数選べます）</span>' +
+      (sts.length ? '<div class="sp"></div><button class="btn sm" onclick="S.jobF.sts=[];viewJobs()">選択を解除（'+sts.length+'）</button>' : '') + '</header>' +
       '<div class="pad"><div class="pipe">' +
         STAGE_KEYS.filter(k => k!=='失注').map(k =>
-          '<button class="pstep'+(S.jobF.st===k?' on':'')+'" onclick="S.jobF.st=\''+(S.jobF.st===k?'all':k)+'\';viewJobs()">' +
+          '<button class="pstep'+(sts.indexOf(k)>=0?' on':'')+'" onclick="jobStageF(\''+k+'\')">' +
           '<i style="background:'+STAGE_COLOR[k]+'"></i><b>'+k+'</b><s>'+counts[k]+'</s></button>').join('') +
       '</div></div></section>' +
 
@@ -2817,15 +2846,16 @@ function viewJobs(keepFocus){
     '<section class="panel"><header><h2>'+(isMe()?'自分が関わる案件':'案件')+'</h2><div class="sp"></div>' +
       '<div class="filters">' +
         '<input id="jq" placeholder="顧客名・住所で検索" value="'+esc(S.jobF.q)+'" oninput="S.jobF.q=this.value;viewJobs(true)">' +
-        '<select onchange="S.jobF.st=this.value;viewJobs()">' +
+        '<select onchange="jobSelF(this.value)">' +
+          (sts.length > 1 ? '<option value="__multi" selected>工程を複数選択中（'+sts.length+'）</option>' : '') +
           [['all','すべて'],['open','進行中のみ'],['stuck','滞留のみ'],['unbil','未請求のみ'],['unpaid','未入金のみ']]
-            .map(x => '<option value="'+x[0]+'"'+(S.jobF.st===x[0]?' selected':'')+'>'+x[1]+'</option>').join('') +
-          STAGE_KEYS.map(k => '<option value="'+k+'"'+(S.jobF.st===k?' selected':'')+'>'+k+'</option>').join('') +
+            .map(x => '<option value="'+x[0]+'"'+(!sts.length && S.jobF.st===x[0]?' selected':'')+'>'+x[1]+'</option>').join('') +
+          STAGE_KEYS.map(k => '<option value="'+k+'"'+(sts.length===1 && sts[0]===k?' selected':'')+'>'+k+'</option>').join('') +
         '</select>' +
       '</div></header>' +
       '<div class="hintline" style="padding:0 16px 8px">行をタップすると内容が開きます。案件を開いて「ToDoを作成」で、案件を残したまま担当者にToDoを渡せます。</div>' +
-      (list.length ? '<div style="overflow-x:auto"><table style="min-width:1080px"><thead><tr>' +
-        '<th>受付№</th><th>顧客・現場</th><th>内容</th><th>工程</th><th>責任者</th>' +
+      (list.length ? '<div style="overflow-x:auto"><table style="min-width:1160px"><thead><tr>' +
+        '<th>受付№</th><th>受付日</th><th>顧客・現場</th><th>内容</th><th>工程</th><th>責任者</th>' +
         '<th style="text-align:right">見積</th><th style="text-align:right">請求</th><th style="text-align:right">入金残</th>' +
         '<th>状況</th><th></th></tr></thead><tbody>' +
         list.map(jobRow).join('') + '</tbody></table></div>'
@@ -2839,14 +2869,14 @@ function viewJobs(keepFocus){
 function doneJobsHtml(){
   let done = visibleJobs().filter(j => j.status === '案件完了');
   if(S.jobF.q) done = done.filter(j => (j.customer+j.title+j.address+j.code).indexOf(S.jobF.q) >= 0);
-  done.sort((a,b) => String((b.stageAt||{})['案件完了']||'').localeCompare(String((a.stageAt||{})['案件完了']||'')));
+  done.sort(byCodeDesc);
   const open = S.jobF.doneOpen ? ' open' : '';
   return '<section class="panel"><details'+open+' ontoggle="S.jobF.doneOpen=this.open">' +
     '<summary style="cursor:pointer;list-style:none;display:flex;align-items:center;gap:10px;padding:14px 16px">' +
       '<span style="font-size:15px">📦</span><h2 style="margin:0;font-size:15px">完了した案件（'+done.length+'件）</h2>' +
       '<span class="hint">工程が「案件完了」になった案件はここに入ります。タップで開閉</span></summary>' +
-    (done.length ? '<div style="overflow-x:auto"><table style="min-width:1080px"><thead><tr>' +
-      '<th>受付№</th><th>顧客・現場</th><th>内容</th><th>工程</th><th>責任者</th>' +
+    (done.length ? '<div style="overflow-x:auto"><table style="min-width:1160px"><thead><tr>' +
+      '<th>受付№</th><th>受付日</th><th>顧客・現場</th><th>内容</th><th>工程</th><th>責任者</th>' +
       '<th style="text-align:right">見積</th><th style="text-align:right">請求</th><th style="text-align:right">入金残</th>' +
       '<th>状況</th><th></th></tr></thead><tbody>' + done.map(jobRow).join('') + '</tbody></table></div>' +
       '<div class="hintline" style="padding:8px 16px 12px">完了を取り消すときは、案件を開いて工程を「案件完了」以外に戻してください。一覧に戻ります。</div>'
@@ -2864,6 +2894,7 @@ function jobRow(j){
   if(cash.length) flags.push('<span class="tag r">現金未納金</span>');
   if(!flags.length && OPEN_STAGES.indexOf(j.status)>=0) flags.push('<span class="tag g">順調</span>');
   return '<tr class="rowlink" onclick="openJob(\''+j.id+'\')" title="タップして開く"><td><code style="font-size:11.5px;color:var(--tx-3)">'+esc(j.code)+'</code></td>' +
+    '<td style="white-space:nowrap;font-size:12px" title="受付日（データ作成日）">'+(esc(jCreated(j))||'—')+'</td>' +
     '<td><b>'+esc(j.customer)+'</b><br><span style="font-size:11.5px;color:var(--tx-3)">'+esc(j.address)+'</span></td>' +
     '<td>'+esc(j.title)+(tds.length?'<br><span class="tag n">ToDo '+tds.filter(t=>!t.done).length+'/'+tds.length+'</span>':'')+'</td>' +
     '<td><span class="tag" style="background:'+STAGE_COLOR[j.status]+'22;color:'+STAGE_COLOR[j.status]+'">'+esc(j.status)+'</span></td>' +
@@ -3886,8 +3917,10 @@ function drawJob(){
     '<button class="btn pri" onclick="saveJob()">保存</button>', true);
 }
 function jobTabInfo(){
-  return '<div class="grid2">' +
+  return '<div class="grid3">' +
       f('受付№','<input value="'+esc(M.code)+'" oninput="M.code=this.value">') +
+      f('受付日（データ作成日）','<input type="date" value="'+esc(M.created||'')+'" onchange="if(this.value){M.created=this.value}else{this.value=M.created||\'\'}">' +
+        (M.id && jCreated(M,true) ? '<div class="hintline" style="margin-top:3px">'+esc(jCreated(M,true))+' に登録</div>' : '')) +
       f('カテゴリー','<select onchange="M.cat=this.value">'+jcatOptions(M.cat)+'</select>') +
     '</div>' +
     f('顧客・現場名','<input value="'+esc(M.customer)+'" oninput="M.customer=this.value" placeholder="例）○○マンション 203号室">') +
@@ -3991,14 +4024,14 @@ function saveJob(){
   if(M.id){
     const old = jobById(M.id);
     [['status','工程'],['inv','請求金額'],['est','見積金額'],['order','受注金額'],
-     ['invNo','請求書番号'],['invDate','請求日'],['due','入金期日']].forEach(x => {
+     ['invNo','請求書番号'],['invDate','請求日'],['due','入金期日'],['created','受付日']].forEach(x => {
       if(String(old[x[0]]||'') !== String(M[x[0]]||'')) logIt('案件', M.id, label, x[1], old[x[0]], M[x[0]]);
     });
     if(whoNames(old.owners||[]) !== whoNames(M.owners||[]))
       logIt('案件', M.id, label, '責任者', whoNames(old.owners||[]), whoNames(M.owners||[]));
     Object.assign(old, M);
   }else{
-    M.id = uid('j'); M.stageAt = M.stageAt||{}; if(!M.stageAt[M.status]) M.stageAt[M.status] = nowISO();
+    M.id = uid('j'); M.createdAt = nowISO(); if(!M.created) M.created = today(); M.stageAt = M.stageAt||{}; if(!M.stageAt[M.status]) M.stageAt[M.status] = nowISO();
     DB.jobs.push(M); logIt('案件', M.id, label, '新規受付', '', M.status);
     sendMail('【新規受付】' + M.customer + '　' + M.title,
       ['新しい受付が登録されました。', '',
@@ -4760,7 +4793,7 @@ function wizDone(){
    ・置いてあるファイルが新しくなったら、下に「更新する」ボタンを出す
    ・保存してある予定・ToDo・名前・同期設定はそのまま残る
    ============================================================ */
-const APP_VER = '4.9';
+const APP_VER = '5.0';
 let NEWVER = '';
 function paintUpd(){
   let el = document.getElementById('updbar');
