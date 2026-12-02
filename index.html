@@ -463,7 +463,17 @@ tbody tr:hover{background:var(--line-2)}
   .bd-sched>header .hint{display:none}
   .bd-sched>.legend{order:3;padding:12px 16px 6px}
   .bd-sched>.bd-hint-m{display:block;order:4;padding:0 16px 12px}
+  /* v5.3：日程表の名前欄は2文字ぶんの幅に。件数・重複の表示は出さない。名前欄は横スクロールしても左に残す */
+  .bd-sched .g-head .lead,.bd-sched .g-row .lead{width:46px;flex:0 0 46px;position:sticky;left:0;z-index:5}
+  .bd-sched .g-head .lead{background:var(--line-2)}
+  .bd-sched .g-row .lead{display:block;padding:8px 3px 6px 6px;text-align:center;background:var(--panel);
+    box-shadow:inset 3px 0 0 var(--sc,transparent)}
+  .bd-sched .g-row .lead .av,.bd-sched .g-row .cnt,.bd-sched .g-row .badge-dup,
+  .bd-sched .g-row .nm-rest,.bd-sched .g-row .ad-pc{display:none}
+  .bd-sched .g-row .who b{font-size:13px;white-space:nowrap}
+  .bd-sched .g-row .ad-m{display:inline-block;font-size:9.5px;padding:1px 4px;margin-top:3px;cursor:pointer}
 }
+.ad-m{display:none}
 </style>
 </head>
 <body>
@@ -1991,7 +2001,7 @@ function render(){
           '<option value="">未設定</option>' +
           activeStaff().map(s => '<option value="'+s.id+'"'+(actor()===s.id?' selected':'')+'>'+esc(s.name)+'</option>').join('') +
         '</select></div>' +
-      '<div class="side-foot"><span>試作版 v5.2</span><span id="syncst"></span>' +
+      '<div class="side-foot"><span>試作版 v5.3</span><span id="syncst"></span>' +
         '<button onclick="toggleTheme()" title="表示切替">◐</button></div>' +
     '</aside>' +
     '<div class="main">' +
@@ -2160,7 +2170,9 @@ function viewBoard(){
   const S0 = DB.cfg.wStart, E0 = DB.cfg.wEnd, cols = E0 - S0;
   const hours = []; for(let h=S0; h<=E0; h++) hours.push(h);
 
-  const LANE_H = 52, LANE_GAP = 5, PAD = 9;
+  /* v5.3：スマホでは行を低くする */
+  const PHONE = isPhone();
+  const LANE_H = PHONE ? 40 : 52, LANE_GAP = 5, PAD = PHONE ? 6 : 9;
   const rows = activeStaff().map(s => {
     const mine = day.filter(e => e.who.includes(s.id)).sort((a,b)=>span(a).s - span(b).s || toMin(a.start)-toMin(b.start));
     const own  = mine.filter(e => !e.ext);
@@ -2200,12 +2212,13 @@ function viewBoard(){
     }).join('');
     const nowBar = (d === today()) ? nowLine(S0, cols) : '';
     const myDup = dupHere.size;
-    return '<div class="g-row" style="min-height:'+rowH+'px"><div class="lead">' + avatar(s) +
-      '<div class="who"><b>'+esc(s.name)+'</b>' +
+    return '<div class="g-row" style="min-height:'+rowH+'px"><div class="lead" style="--sc:'+s.color+'">' + avatar(s) +
+      '<div class="who"><b title="'+esc(s.full||s.name)+'">'+esc(s.name.slice(0,2))+'<span class="nm-rest">'+esc(s.name.slice(2))+'</span></b>' +
         (myDup ? '<br><span class="badge-dup">重複 '+myDup+'件</span>' : '') +
-        (allDay.length ? '<br>' + allDay.slice(0,2).map(x =>
+        (allDay.length ? '<span class="tag n ad-m" onclick="'+(allDay.length>1 ? 'openStat(\'day\')' : (allDay[0].ext?'openExt(\''+allDay[0].id+'\')':'openSch(\''+allDay[0].id+'\')'))+'" title="'+esc(allDay.map(x=>x.title).join('、'))+'">終日'+(allDay.length>1?allDay.length:'')+'</span>' : '') +
+        (allDay.length ? '<span class="ad-pc"><br>' + allDay.slice(0,2).map(x =>
           '<span class="tag n" style="font-size:9.5px;cursor:pointer" onclick="'+(x.ext?'openExt(\''+x.id+'\')':'openSch(\''+x.id+'\')')+'" title="'+esc(x.title)+'">' +
-          (x.ext?'📅 ':'●')+esc(x.title.slice(0,10))+'</span>').join(' ') + (allDay.length>2?'<span class="tag n" style="font-size:9.5px">他'+(allDay.length-2)+'</span>':'') : '') + '</div>' +
+          (x.ext?'📅 ':'●')+esc(x.title.slice(0,10))+'</span>').join(' ') + (allDay.length>2?'<span class="tag n" style="font-size:9.5px">他'+(allDay.length-2)+'</span>':'') + '</span>' : '') + '</div>' +
       '<div class="cnt">'+own.length+'件'+
         (nLane>1?'<br><span style="color:var(--danger)">'+nLane+'段</span>':'')+'</div></div>' +
       '<div class="track" style="--colw:'+(100/cols)+'%">'+bars+nowBar+'</div></div>';
@@ -2256,7 +2269,27 @@ function viewBoard(){
       (myTodo.length ? '<div class="pad">' + myTodo.slice(0,6).map(todoRow).join('') + '</div>'
         : '<div class="empty">期限内のToDoはありません</div>') +
     '</section>';
+  boardFollow();
 }
+/* v5.3：スマホの日程表は、いまの時刻より後が見える位置へ自動で横スクロールする（1分ごとに追従）。
+   手で横に動かしたときは、その位置を3分間は保つ */
+function isPhone(){ return !!(window.matchMedia && window.matchMedia('(max-width:700px)').matches); }
+function boardFollow(){
+  const g = document.querySelector('.bd-sched .gantt'); if(!g) return;
+  const S0 = DB.cfg.wStart, cols = DB.cfg.wEnd - S0;
+  const n = new Date(), p = ((n.getHours()*60 + n.getMinutes()) - S0*60) / (cols*60);
+  g.querySelectorAll('.now').forEach(el => { el.style.left = (p*100)+'%'; el.style.display = (p < 0 || p > 1) ? 'none' : ''; });
+  if(!isPhone() || S.view !== 'board' || S.date !== today()) return;
+  if(!g._fl){ g._fl = 1; g.addEventListener('scroll', () => {
+    if(Math.abs(g.scrollLeft - (g._auto||0)) > 3) S.gScroll = {d:S.date, x:g.scrollLeft, at:Date.now()};
+  }, {passive:true}); }
+  const m = S.gScroll;
+  if(m && m.d === S.date && Date.now() - m.at < 180000){ g._auto = m.x; g.scrollLeft = m.x; return; }
+  const tr = g.querySelector('.track'); if(!tr) return;
+  g.scrollLeft = Math.max(0, Math.round(tr.offsetWidth * p) - 6);
+  g._auto = g.scrollLeft;
+}
+setInterval(() => { try{ if(S.view === 'board') boardFollow(); }catch(e){} }, 60000);
 /* ---------- 担当者別：1日のタイムライン ---------- */
 function viewBoardMe(){
   const d = S.date, me = meStaff();
@@ -4824,7 +4857,7 @@ function wizDone(){
    ・置いてあるファイルが新しくなったら、下に「更新する」ボタンを出す
    ・保存してある予定・ToDo・名前・同期設定はそのまま残る
    ============================================================ */
-const APP_VER = '5.2';
+const APP_VER = '5.3';
 let NEWVER = '';
 function paintUpd(){
   let el = document.getElementById('updbar');
