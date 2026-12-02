@@ -1969,7 +1969,7 @@ function render(){
           '<option value="">未設定</option>' +
           activeStaff().map(s => '<option value="'+s.id+'"'+(actor()===s.id?' selected':'')+'>'+esc(s.name)+'</option>').join('') +
         '</select></div>' +
-      '<div class="side-foot"><span>試作版 v5.0</span><span id="syncst"></span>' +
+      '<div class="side-foot"><span>試作版 v5.1</span><span id="syncst"></span>' +
         '<button onclick="toggleTheme()" title="表示切替">◐</button></div>' +
     '</aside>' +
     '<div class="main">' +
@@ -2743,8 +2743,9 @@ function importExt(evId, staffId){
    案件
    ============================================================ */
 /* 消された形跡・削除の依頼・削除済みの一覧（不正防止のための見張り） */
-function jobGuardHtml(){
-  const miss = missingCodes(), reqs = reqJobs(), dels = delJobs();
+/* v5.1：「受付№に欠番があります」は案件ページの一番最後に表示する（jobMissHtml として分離） */
+function jobMissHtml(){
+  const miss = missingCodes();
   let h = '';
   if(miss.length)
     h += '<section class="panel"><header><h2 style="color:var(--danger)">⚠ 受付№に欠番があります</h2>' +
@@ -2753,6 +2754,11 @@ function jobGuardHtml(){
       miss.slice(0,20).map(codeStr).join('、') + (miss.length>20 ? ' ほか'+(miss.length-20)+'件' : '') + '</b></div>' +
       '<div class="hintline">受付№は登録順に自動で振られ、削除しても番号は残ります。' +
       'ここに番号が出るときは、通常の操作以外でデータが消えています。必ず確認してください。</div></div></section>';
+  return h;
+}
+function jobGuardHtml(){
+  const reqs = reqJobs();
+  let h = '';
   if(reqs.length)
     h += '<section class="panel"><header><h2>削除の依頼（'+reqs.length+'件）</h2>' +
       '<span class="hint">管理者が承認するまで案件は残ります</span></header><div class="pad">' +
@@ -2862,7 +2868,8 @@ function viewJobs(keepFocus){
         : '<div class="empty">該当する案件がありません</div>') +
     '</section>' +
     doneJobsHtml() +
-    jobsFooterHtml();
+    jobsFooterHtml() +
+    jobMissHtml();
   if(keepFocus){ const i = document.getElementById('jq'); if(i){ i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }
 }
 /* 完了した案件のボックス（担当者別のときは自分が関わる案件だけ） */
@@ -3329,6 +3336,7 @@ function viewAdmin(){
       stat('受付№の欠番', missingCodes().length, '件', missingCodes().length?'var(--danger)':'var(--ok)') +
       stat('ToDoを作成した案件', todoJobs().length, '件', 'var(--info)') +
     '</div>' +
+    jobMissHtml() +
     jobGuardHtml() +
     delListHtml(true) +
     '<section class="panel"><header><h2>変更の履歴</h2>' +
@@ -4793,7 +4801,7 @@ function wizDone(){
    ・置いてあるファイルが新しくなったら、下に「更新する」ボタンを出す
    ・保存してある予定・ToDo・名前・同期設定はそのまま残る
    ============================================================ */
-const APP_VER = '5.0';
+const APP_VER = '5.1';
 let NEWVER = '';
 function paintUpd(){
   let el = document.getElementById('updbar');
