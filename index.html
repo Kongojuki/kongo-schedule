@@ -265,6 +265,12 @@ tbody tr:hover{background:var(--line-2)}
 .pick button.on .av{opacity:1}
 .pick.plain button{padding:6px 13px}
 .pick.plain button.on{border-color:var(--navy);background:var(--navy);color:#fff}
+/* v5.4：案件の工程は、済んだ段階から黒く塗り重ねていく（いまの工程は工程色の輪で示す） */
+.pick.stg{--ink:#1b2029;--ink-tx:#fff}
+html[data-theme="dark"] .pick.stg{--ink:#e8edf4;--ink-tx:#11151c}
+.pick.stg button.done,.pick.stg button.on{border-color:var(--ink);background:var(--ink);color:var(--ink-tx);font-weight:600}
+.pick.stg button.on{box-shadow:0 0 0 2px var(--panel),0 0 0 4px var(--stc,var(--accent))}
+.pick.stg button.off{border-color:var(--stc);background:var(--stc);color:#fff;font-weight:600}
 
 /* ---------- modal ---------- */
 .ov{position:fixed;inset:0;background:rgba(16,24,40,.5);backdrop-filter:blur(2px);z-index:60;
@@ -2001,7 +2007,7 @@ function render(){
           '<option value="">未設定</option>' +
           activeStaff().map(s => '<option value="'+s.id+'"'+(actor()===s.id?' selected':'')+'>'+esc(s.name)+'</option>').join('') +
         '</select></div>' +
-      '<div class="side-foot"><span>試作版 v5.3</span><span id="syncst"></span>' +
+      '<div class="side-foot"><span>試作版 v5.4</span><span id="syncst"></span>' +
         '<button onclick="toggleTheme()" title="表示切替">◐</button></div>' +
     '</aside>' +
     '<div class="main">' +
@@ -4008,9 +4014,19 @@ function jobTabInfo(){
       '</div></div>' +
     '<div class="sec"><h4>工程<span class="sp"></span>' +
       (M.id ? '<span class="hintline">現在の工程になって '+stageSince(M)+'日（目安 '+slaOf(M.status)+'日）</span>' : '') + '</h4>' +
-      '<div class="pick plain">' + STAGE_KEYS.map(k =>
-        '<button type="button" class="'+(M.status===k?'on':'')+'" onclick="jobStage(\''+k+'\')" ' +
-        'style="'+(M.status===k?'border-color:'+STAGE_COLOR[k]+';background:'+STAGE_COLOR[k]+';color:#fff':'')+'">'+k+'</button>').join('') +
+      '<div class="pick plain stg">' + (() => {
+        /* v5.4：受付→案件完了の一本道で、いまの工程までを塗る。保留・失注のときは、そこまでに通った一番先の工程までを塗る */
+        const main = STAGE_KEYS.filter(k => k!=='保留' && k!=='失注');
+        let cur = main.indexOf(M.status);
+        const off = cur < 0;
+        if(off) main.forEach((k,i) => { if((M.stageAt||{})[k]) cur = i; });
+        return STAGE_KEYS.map(k => {
+          const i = main.indexOf(k);
+          const cls = (M.status===k) ? (off ? 'off' : 'on') : (i >= 0 && i <= cur ? 'done' : '');
+          return '<button type="button" class="'+cls+'" onclick="jobStage(\''+k+'\')" style="--stc:'+STAGE_COLOR[k]+'">' +
+            (cls==='done' ? '✓ ' : '') + k + '</button>';
+        }).join('');
+      })() +
       '</div></div>';
 }
 /* 住所・電話を打ち替えたらリンクも更新（画面全体は描き直さない） */
@@ -4857,7 +4873,7 @@ function wizDone(){
    ・置いてあるファイルが新しくなったら、下に「更新する」ボタンを出す
    ・保存してある予定・ToDo・名前・同期設定はそのまま残る
    ============================================================ */
-const APP_VER = '5.3';
+const APP_VER = '5.4';
 let NEWVER = '';
 function paintUpd(){
   let el = document.getElementById('updbar');
