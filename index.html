@@ -480,6 +480,25 @@ html[data-theme="dark"] .pick.stg{--ink:#e8edf4;--ink-tx:#11151c}
   .bd-sched .g-row .ad-m{display:inline-block;font-size:9.5px;padding:1px 4px;margin-top:3px;cursor:pointer}
 }
 .ad-m{display:none}
+/* v5.5：案件 ＞ ToDo ＞ 工程（予定）のつながり */
+.jband{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:10px 12px;border-radius:11px;
+  background:var(--line-2);border-left:4px solid var(--navy)}
+.jband .jb-t{display:flex;flex-wrap:wrap;gap:2px 12px;align-items:baseline;flex:1;min-width:180px;font-size:12px;color:var(--tx-2)}
+.jband .jb-t b{font-size:14.5px;color:var(--tx)}
+.jband .jb-b{display:flex;flex-wrap:wrap;gap:6px}
+.hl-row{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;padding:8px 10px;border:1px solid var(--line);
+  border-radius:9px;font-size:13px;cursor:pointer;background:var(--panel)}
+.hl-row:hover{background:var(--line-2)}
+.hl-row.past{color:var(--tx-3)}
+.tr-todo{border:1px solid var(--line);border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:7px}
+.tr-todo .tr-h{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center;font-size:14px;font-weight:600;cursor:pointer}
+.tr-todo .tr-h:hover{color:var(--accent-d)}
+.tr-todo.done .tr-h{color:var(--tx-3);font-weight:500}
+.tr-todo .tr-c{display:flex;flex-direction:column;gap:6px;margin-left:14px;padding-left:12px;border-left:2px solid var(--line)}
+.jq{margin-bottom:5px}
+.cand{border:1px dashed var(--accent);border-radius:11px;padding:10px;display:flex;flex-direction:column;gap:7px}
+.cand .c-row{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;font-size:12.5px}
+.cand .c-row .sp{margin-left:auto}
 </style>
 </head>
 <body>
@@ -2007,7 +2026,7 @@ function render(){
           '<option value="">未設定</option>' +
           activeStaff().map(s => '<option value="'+s.id+'"'+(actor()===s.id?' selected':'')+'>'+esc(s.name)+'</option>').join('') +
         '</select></div>' +
-      '<div class="side-foot"><span>試作版 v5.4</span><span id="syncst"></span>' +
+      '<div class="side-foot"><span>試作版 v5.5</span><span id="syncst"></span>' +
         '<button onclick="toggleTheme()" title="表示切替">◐</button></div>' +
     '</aside>' +
     '<div class="main">' +
@@ -3076,6 +3095,7 @@ function catBar(){
 function todoRow(t){
   const j = t.jobId ? jobById(t.jobId) : null;
   const t0 = today();
+  const ss = schOfTodo(t);
   const late = !t.done && t.due && t.due < t0;
   const soon = !t.done && t.due === t0;
   const doneN = (t.subs||[]).filter(x => x.d).length, allN = (t.subs||[]).length;
@@ -3092,6 +3112,7 @@ function todoRow(t){
         (t.due ? '<span class="tag '+(late?'r':soon?'o':'n')+'">'+(late?'期限切れ ':soon?'本日 ':'')+fmtD(t.due)+'</span>' : '') +
         avatars(t.who) +
         (t.memo ? '<span class="tag n" title="'+esc(t.memo)+'">メモ</span>' : '') +
+        (ss.length ? '<span class="tag n" title="このToDoの工程（予定）">📅 '+fmtD((ss.find(e => e.date >= t0) || ss[ss.length-1]).date)+(ss.length>1?' ほか'+(ss.length-1):'')+'</span>' : '') +
       '</div>' +
       (t.del || t.done ? '<div class="meta">' +
         (t.done && t.doneAt ? '<span class="tag g">完了 '+esc(jDay(t.doneAt).slice(5).replace('-','/'))+'</span>' : '') +
@@ -3149,6 +3170,111 @@ function toggleSub(id,i){ const t = DB.todos.find(x=>x.id===id); if(!t || !t.sub
   toast(was ? 'チェックを外しました' : 'チェックを付けました', ()=>{
     const u = DB.todos.find(x=>x.id===id), su = u && u.subs && (u.subs[i] && u.subs[i].t === name ? u.subs[i] : u.subs.find(z=>z.t===name));
     if(su) su.d = was; });
+}
+/* ============================================================
+   v5.5：案件 ＞ ToDo ＞ 工程（予定）のつながり
+   ・お客様の名前・電話・住所は案件だけが持ち、ToDo・予定は案件から表示する
+   ・予定は todoId で「どのToDoの工程か」を持つ（無くてもよい）
+   ============================================================ */
+const digitsOf = v => String(v==null?'':v).replace(/[^0-9]/g,'');
+const todosOfJob = id => DB.todos.filter(t => !t.del && t.jobId === id);
+const schOfTodo = t => DB.sch.filter(e => e.todoId === t.id || (t.schId && e.id === t.schId))
+  .sort((a,b) => (a.date+(a.start||'')).localeCompare(b.date+(b.start||'')));
+/* 開いている画面から別の画面へ移る（未保存なら確認） */
+function navGo(fn, a, b){
+  if(isDirty() && !confirm('入力した内容がまだ保存されていません。\n保存せずに移動してもよろしいですか？')) return;
+  closeM(); window[fn](a, b);
+}
+/* ToDo・予定の上に出す「お客様の帯」 */
+function jobBand(jobId){
+  const j = jobId ? jobById(jobId) : null; if(!j) return '';
+  return '<div class="jband"><div class="jb-t"><b>'+esc(j.customer||'（顧客名なし）')+'</b>' +
+      '<span>'+esc(j.code||'')+'　'+esc(j.title||'')+'</span>' +
+      (j.phone ? '<span>☎ '+esc(j.phone)+'</span>' : '') +
+      (j.address ? '<span>'+esc(j.address)+'</span>' : '') + '</div>' +
+    '<div class="jb-b">'+telBtn(j.phone)+mapBtn(j.address) +
+      '<button type="button" class="btn sm" onclick="navGo(\'openJob\',\''+j.id+'\')">案件を開く</button></div></div>';
+}
+/* 案件の選択：名前・電話・受付№で絞り込める */
+function jobOpts(sel, q){
+  const nq = (q||'').trim().toLowerCase(), dq = digitsOf(nq);
+  const hit = j => !nq || j.id === sel || (j.customer||'').toLowerCase().indexOf(nq) >= 0 ||
+    String(j.code||'').toLowerCase().indexOf(nq) >= 0 || (j.title||'').toLowerCase().indexOf(nq) >= 0 ||
+    (dq.length >= 3 && digitsOf(j.phone).indexOf(dq) >= 0);
+  return '<option value="">（なし）</option>' + liveJobs().filter(hit).map(j =>
+    '<option value="'+j.id+'"'+(sel===j.id?' selected':'')+'>'+esc(j.code+' '+j.customer)+'</option>').join('');
+}
+function jobPick(onch){
+  return '<input class="jq" placeholder="名前・電話・受付№で絞り込み" oninput="jobPickQ(this.value)">' +
+    '<select id="jobsel" onchange="'+onch+'">'+jobOpts(M.jobId,'')+'</select>';
+}
+function jobPickQ(q){ const el = document.getElementById('jobsel'); if(el && M) el.innerHTML = jobOpts(M.jobId, q); }
+/* 予定1件の行（案件画面・ToDo画面で共通） */
+function schLine(e){
+  return '<div class="hl-row'+(e.date < today() ? ' past' : '')+'" onclick="navGo(\'openSch\',\''+e.id+'\')" title="タップして予定を開く">' +
+    '<span>📅 '+fmtD(e.date)+' '+(e.allDay ? '終日' : esc(e.start)+'–'+esc(e.end))+'</span>' +
+    '<span>'+esc(e.title)+'</span><span class="hintline">'+((e.who||[]).length ? esc(whoNames(e.who)) : '未割当')+'</span></div>';
+}
+/* 予定画面：どのToDoの工程か */
+function schTodoField(){
+  if(!M.jobId) return '';
+  const list = todosOfJob(M.jobId).filter(t => !t.done || t.id === M.todoId);
+  if(!list.length) return '';
+  return f('どのToDoの工程か（任意）','<select onchange="M.todoId=this.value"><option value="">（ToDoに入れない）</option>' +
+    list.map(t => '<option value="'+t.id+'"'+(M.todoId===t.id?' selected':'')+'>'+esc(t.title)+'</option>').join('') + '</select>');
+}
+/* ToDo画面：このToDoの工程（予定） */
+function todoSchSec(){
+  if(!M.id) return '<div class="sec"><h4>工程（予定）</h4><div class="hintline">ToDoを保存すると、ここから工程（予定）を入れられます。</div></div>';
+  const list = schOfTodo(M);
+  return '<div class="sec"><h4>工程（予定）<span class="sp"></span>' +
+    '<button type="button" class="btn sm" onclick="navGo(\'todoToSch\',\''+M.id+'\')">＋ 工程（予定）を入れる</button></h4>' +
+    (list.length ? list.map(schLine).join('') : '<div class="hintline">まだ予定は入っていません</div>') + '</div>';
+}
+/* 案件画面：ToDo・工程のタブ（案件 ＞ ToDo ＞ 予定） */
+function jobTabTree(){
+  const tds = todosOfJob(M.id).sort((a,b) => (a.done?1:0)-(b.done?1:0) || (a.due||'9999').localeCompare(b.due||'9999'));
+  const used = {};
+  const rows = tds.map(t => {
+    const ss = schOfTodo(t); ss.forEach(e => used[e.id] = 1);
+    const late = !t.done && t.due && t.due < today();
+    return '<div class="tr-todo'+(t.done?' done':'')+'">' +
+      '<div class="tr-h" onclick="navGo(\'openTodo\',\''+t.id+'\')" title="タップしてToDoを開く">' +
+        '<span>'+(t.done?'✓':'□')+'</span><span>'+esc(t.title)+'</span>' +
+        (t.due ? '<span class="tag '+(late?'r':'n')+'">'+(late?'期限切れ ':'期限 ')+fmtD(t.due)+'</span>' : '') +
+        avatars(t.who) + '</div>' +
+      '<div class="tr-c">' + ss.map(schLine).join('') +
+        '<div><button type="button" class="btn sm" onclick="navGo(\'todoToSch\',\''+t.id+'\')">＋ 工程（予定）を入れる</button></div></div></div>';
+  }).join('');
+  const loose = DB.sch.filter(e => e.jobId === M.id && !used[e.id])
+    .sort((a,b) => (a.date+(a.start||'')).localeCompare(b.date+(b.start||'')));
+  return '<div class="sec"><h4>ToDoと、その工程（予定）<span class="sp"></span>' +
+      '<button type="button" class="btn sm" onclick="navGo(\'openTodo\',null,\''+M.id+'\')">＋ ToDo</button></h4>' +
+      (rows || '<div class="hintline">この案件のToDoはまだありません</div>') + '</div>' +
+    '<div class="sec"><h4>ToDoに入れていない予定<span class="sp"></span>' +
+      '<button type="button" class="btn sm" onclick="navGo(\'openSch\',null,\''+M.id+'\')">＋ 予定</button></h4>' +
+      (loose.length ? loose.map(schLine).join('') : '<div class="hintline">ありません</div>') + '</div>';
+}
+/* 受付の登録中：名前・電話が一致する、これまでの案件を候補に出す */
+function custCand(){
+  if(!M || M.id) return '';
+  const nm = (M.customer||'').trim().toLowerCase(), dq = digitsOf(M.phone);
+  if(nm.length < 2 && dq.length < 4) return '';
+  const hits = DB.jobs.filter(j => !j.del && (
+      (nm.length >= 2 && (j.customer||'').toLowerCase().indexOf(nm) >= 0) ||
+      (dq.length >= 4 && digitsOf(j.phone).indexOf(dq) >= 0)))
+    .sort((a,b) => String(b.created||'').localeCompare(String(a.created||''))).slice(0,5);
+  if(!hits.length) return '';
+  return '<div class="cand"><div class="hintline">同じお客様かもしれない案件があります（名前・電話が一致）</div>' +
+    hits.map(j => '<div class="c-row"><b>'+esc(j.customer)+'</b><span>'+esc(j.code||'')+'　'+esc(j.title||'')+'</span>' +
+      '<span class="tag n">'+esc(j.status)+'</span>' + (j.phone ? '<span class="hintline">☎ '+esc(j.phone)+'</span>' : '') +
+      '<span class="sp"></span>' +
+      '<button type="button" class="btn sm" onclick="custTake(\''+j.id+'\')">名前・電話・住所を引き継ぐ</button>' +
+      '<button type="button" class="btn sm" onclick="navGo(\'openJob\',\''+j.id+'\')">この案件を開く</button></div>').join('') + '</div>';
+}
+function custTake(id){
+  const j = jobById(id); if(!j || !M) return;
+  M.customer = j.customer; M.phone = j.phone; M.address = j.address; drawJob();
 }
 function todoToSch(id){
   const t = DB.todos.find(x=>x.id===id); const j = t.jobId ? jobById(t.jobId) : null;
@@ -3976,11 +4102,11 @@ function openJob(id){
 function drawJob(){
   const bal = balOf(M), paid = paidOf(M);
   const tab = M._tab || 'info';
-  const tabs = [['info','案件情報'],['money','見積・請求・入金'],['note','会議メモ・履歴']];
+  const tabs = [['info','案件情報']].concat(M.id ? [['tree','ToDo・工程']] : [], [['money','見積・請求・入金'],['note','会議メモ・履歴']]);
   shell(M.id ? esc(M.customer) + '　' + esc(M.title) : '受付を登録',
     '<div class="modesw" style="margin:0">' + tabs.map(t =>
       '<button class="'+(tab===t[0]?'on':'')+'" onclick="M._tab=\''+t[0]+'\';drawJob()">'+t[1]+'</button>').join('') + '</div>' +
-    (tab==='info' ? jobTabInfo() : tab==='money' ? jobTabMoney(paid, bal) : jobTabNote()),
+    (tab==='info' ? jobTabInfo() : tab==='tree' ? jobTabTree() : tab==='money' ? jobTabMoney(paid, bal) : jobTabNote()),
     (M.id ? '<button class="btn dg" onclick="delJob()">'+(canDel('jobs')?'削除':'削除を依頼')+'</button>' : '') +
     (M.id ? '<button class="btn" onclick="openToTodo()">ToDoを作成</button>' : '') +
     '<div class="sp"></div><button class="btn" onclick="askClose()">キャンセル</button>' +
@@ -3993,7 +4119,7 @@ function jobTabInfo(){
         (M.id && jCreated(M,true) ? '<div class="hintline" style="margin-top:3px">'+esc(jCreated(M,true))+' に登録</div>' : '')) +
       f('カテゴリー','<select onchange="M.cat=this.value">'+jcatOptions(M.cat)+'</select>') +
     '</div>' +
-    f('顧客・現場名','<input value="'+esc(M.customer)+'" oninput="M.customer=this.value" placeholder="例）○○マンション 203号室">') +
+    f('顧客・現場名','<input value="'+esc(M.customer)+'" oninput="M.customer=this.value;drawJobLinks()" placeholder="例）○○マンション 203号室">') +
     f('住所','<div style="display:flex;gap:6px">' +
       '<input style="flex:1;min-width:0" value="'+esc(M.address)+'" oninput="M.address=this.value;drawJobLinks()" placeholder="山口県下関市...">' +
       '<span id="mapbtn">'+mapBtn(M.address)+'</span></div>') +
@@ -4003,6 +4129,7 @@ function jobTabInfo(){
         '<span id="telbtn">'+telBtn(M.phone)+'</span></div>') +
       f('優先度','<select onchange="M.prio=this.value">'+Object.keys(PRIOS).map(p=>'<option'+(M.prio===p?' selected':'')+'>'+p+'</option>').join('')+'</select>') +
     '</div>' +
+    '<div id="custcand">'+custCand()+'</div>' +
     f('件名','<input value="'+esc(M.title)+'" oninput="M.title=this.value" placeholder="例）給湯器の点火不良">') +
     f('内容メモ','<textarea oninput="M.detail=this.value">'+esc(M.detail)+'</textarea>') +
     '<div class="sec"><h4>案件責任者（最後まで見届ける人・複数選択できます）<span class="sp"></span>' +
@@ -4033,6 +4160,7 @@ function jobTabInfo(){
 function drawJobLinks(){
   const a = document.getElementById('mapbtn'); if(a) a.innerHTML = mapBtn(M.address);
   const t = document.getElementById('telbtn'); if(t) t.innerHTML = telBtn(M.phone);
+  const c = document.getElementById('custcand'); if(c) c.innerHTML = custCand();
 }
 function jobOwner(id){ M.owners = togWho(M.owners||[], id); drawJob(); }
 function jobStage(k){
@@ -4263,7 +4391,8 @@ function dropReq(id){
    予定モーダル（担当者：複数選択／移動時間）
    ============================================================ */
 function openSch(id, jobId, date, staffId, pre){
-  if(id){ M = Object.assign({}, DB.sch.find(e => e.id === id)); M.who = M.who.slice(); }
+  if(id){ M = Object.assign({}, DB.sch.find(e => e.id === id)); M.who = M.who.slice();
+    if(!M.todoId){ const pt = DB.todos.find(t => !t.del && t.schId === id); if(pt) M.todoId = pt.id; } }
   else{
     const j = jobId ? jobById(jobId) : null;
     M = {id:'', jobId: jobId||'', title: (pre&&pre.title) || (j ? j.customer+' '+j.title : ''),
@@ -4271,7 +4400,7 @@ function openSch(id, jobId, date, staffId, pre){
       who: (pre&&pre.who) || (staffId ? [staffId] : (isMe() ? [S.me] : [])),
       cat: j ? schCatOfJob(j) : '修理', tent:false,
       address: (pre&&pre.address) || (j ? j.address : ''),
-      out:0, back:0, note:(pre&&pre.note)||'', fromTodo:(pre&&pre.fromTodo)||''};
+      out:0, back:0, note:(pre&&pre.note)||'', fromTodo:(pre&&pre.fromTodo)||'', todoId:(pre&&pre.fromTodo)||''};
     if(M.address) setTimeout(()=>calcNow(true), 60);
   }
   M._travelMsg = '';
@@ -4283,12 +4412,13 @@ function drawSch(){
   shell(M.id ? '予定の編集' : (M.gid ? 'Googleカレンダーから取り込む' : '予定を追加'),
     (M.gid ? '<div class="hintline" style="background:var(--line-2);padding:8px 11px;border-radius:9px">' +
       '📅 Googleカレンダーの予定から作成しています。件名・日時・場所・メモは引き継ぎ済みです。</div>' : '') +
+    jobBand(M.jobId) +
     f('件名','<input value="'+esc(M.title)+'" oninput="M.title=this.value" placeholder="例）○○様邸 給湯器修理">') +
     '<div class="grid2">' +
-      f('関連する案件','<select onchange="M.jobId=this.value;syncJob()"><option value="">（なし）</option>' +
-        liveJobs().map(j=>'<option value="'+j.id+'"'+(M.jobId===j.id?' selected':'')+'>'+esc(j.code+' '+j.customer)+'</option>').join('')+'</select>') +
+      f('関連する案件', jobPick('M.jobId=this.value;syncJob()')) +
       f('区分','<select onchange="M.cat=this.value;drawSch()">'+catOptions(M.cat)+'</select>') +
     '</div>' +
+    schTodoField() +
     '<div class="sec"><h4>担当者（複数選択できます）<span class="sp"></span>' +
       '<span class="hintline">'+(M.who.length?esc(whoNames(M.who))+'（'+M.who.length+'名）':'未割当')+'</span></h4>' +
       whoPicker(M.who, 'schWho') + '</div>' +
@@ -4418,6 +4548,7 @@ function drawSchLink(){ const e = document.getElementById('schmap'); if(e) e.inn
 function schWho(id){ M.who = togWho(M.who, id); drawSch(); }
 function syncJob(){
   const j = M.jobId ? jobById(M.jobId) : null;
+  if(M.todoId){ const pt = DB.todos.find(x => x.id === M.todoId); if(!pt || pt.jobId !== M.jobId) M.todoId = ''; }
   if(j){ M.address = j.address; M.cat = schCatOfJob(j); if(!M.title.trim()) M.title = j.customer+' '+j.title; }
   drawSch(); if(j && j.address) calcNow(true);
 }
@@ -4451,6 +4582,7 @@ function saveSch(){
   if(M.id){ Object.assign(DB.sch.find(e=>e.id===M.id), M); }
   else { M.id = uid('e'); DB.sch.push(M); }
   if(ft){ const t = DB.todos.find(x=>x.id===ft); if(t) t.schId = M.id; }
+  DB.todos.forEach(t => { if(t.schId === M.id && t.id !== M.todoId) t.schId = ''; });
   if(isNew && M.who.length){
     sendMail('【予定】' + fmtD(M.date) + ' ' + M.start + '　' + M.title,
       ['予定が割り当てられました。', '',
@@ -4485,6 +4617,7 @@ function openTodo(id, jobId, catId){
 }
 function drawTodo(){
   shell(M.id ? 'ToDoの編集' : 'ToDoを追加',
+    jobBand(M.jobId) +
     f('やること','<input value="'+esc(M.title)+'" oninput="M.title=this.value" placeholder="例）○○様邸 見積書の作成">') +
     f('カテゴリー','<div class="pick plain">' +
       DB.cats.map(c => '<button type="button" class="'+(M.cat===c.id?'on':'')+'" onclick="M.cat=\''+c.id+'\';drawTodo()" ' +
@@ -4496,8 +4629,7 @@ function drawTodo(){
     '<div class="grid2">' +
       f('種類','<div class="pick plain">'+Object.keys(SCOPES).map(k=>
         '<button type="button" class="'+(M.scope===k?'on':'')+'" onclick="M.scope=\''+k+'\';drawTodo()">'+SCOPES[k]+'</button>').join('')+'</div>') +
-      f('関連する案件','<select onchange="M.jobId=this.value;if(this.value)M.scope=\'job\';drawTodo()">' +
-        '<option value="">（なし）</option>' + liveJobs().map(j=>'<option value="'+j.id+'"'+(M.jobId===j.id?' selected':'')+'>'+esc(j.code+' '+j.customer)+'</option>').join('')+'</select>') +
+      f('関連する案件', jobPick('M.jobId=this.value;if(this.value)M.scope=\'job\';drawTodo()')) +
     '</div>' +
     '<div class="sec"><h4>担当者（複数選択できます）<span class="sp"></span>' +
       '<span class="hintline">'+(M.who.length?esc(whoNames(M.who))+'（'+M.who.length+'名）':'未割当')+'</span></h4>' +
@@ -4508,6 +4640,7 @@ function drawTodo(){
         '<button type="button" class="'+(M.prio===p?'on':'')+'" onclick="M.prio=\''+p+'\';drawTodo()">'+p+'</button>').join('')+'</div>') +
     '</div>' +
     f('メモ','<textarea oninput="M.memo=this.value">'+esc(M.memo)+'</textarea>') +
+    todoSchSec() +
     '<div class="sec"><h4>チェックリスト<span class="sp"></span>' +
       '<select onchange="applyTpl(this.value);this.value=\'\'" style="padding:5px 9px;border:1px solid var(--line);border-radius:8px">' +
       '<option value="">テンプレートを追加…</option>' + DB.tpl.map(p=>'<option value="'+p.id+'">'+esc(p.name)+'</option>').join('') + '</select></h4>' +
@@ -4873,7 +5006,7 @@ function wizDone(){
    ・置いてあるファイルが新しくなったら、下に「更新する」ボタンを出す
    ・保存してある予定・ToDo・名前・同期設定はそのまま残る
    ============================================================ */
-const APP_VER = '5.4';
+const APP_VER = '5.5';
 let NEWVER = '';
 function paintUpd(){
   let el = document.getElementById('updbar');
