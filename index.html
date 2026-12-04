@@ -480,6 +480,12 @@ html[data-theme="dark"] .pick.stg{--ink:#e8edf4;--ink-tx:#11151c}
   .bd-sched .g-row .ad-m{display:inline-block;font-size:9.5px;padding:1px 4px;margin-top:3px;cursor:pointer}
 }
 .ad-m{display:none}
+/* v5.6：スマホでは住所欄の下にGoogleマップへのリンクを出す */
+.map-line{display:none}
+@media (max-width:700px){
+  .map-line{display:flex;align-items:center;justify-content:center;margin-top:6px;padding:10px 12px;border:1px solid var(--line);
+    border-radius:9px;background:var(--line-2);color:var(--info);font-size:13.5px;font-weight:600;text-decoration:none}
+}
 /* v5.5：案件 ＞ ToDo ＞ 工程（予定）のつながり */
 .jband{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:10px 12px;border-radius:11px;
   background:var(--line-2);border-left:4px solid var(--navy)}
@@ -567,6 +573,11 @@ const PAY_METHODS = ['振込','現金','クレジット','相殺','その他'];
 const money = n => '¥' + (Number(n)||0).toLocaleString('ja-JP');
 /* 住所→Googleマップ、電話番号→発信 */
 const mapUrl = a => 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(String(a||'').trim());
+/* v5.6：住所そのものを地図リンクにする／スマホでは住所欄の下に大きめのリンクを出す */
+const addrLink = a => a && String(a).trim()
+  ? '<a class="addr-link" target="_blank" rel="noopener" href="'+esc(mapUrl(a))+'" onclick="event.stopPropagation()">'+esc(a)+'</a>' : '';
+const mapLine = a => a && String(a).trim().length >= 4
+  ? '<a class="map-line" target="_blank" rel="noopener" href="'+esc(mapUrl(a))+'">📍 Googleマップで開く</a>' : '';
 const telUrl = t => 'tel:' + String(t||'').replace(/[^0-9+]/g, '');
 const mapBtn = a => a && String(a).trim()
   ? '<a class="btn sm lnk" target="_blank" rel="noopener" href="'+esc(mapUrl(a))+'" title="Googleマップで開く">🗺 地図</a>' : '';
@@ -2026,7 +2037,7 @@ function render(){
           '<option value="">未設定</option>' +
           activeStaff().map(s => '<option value="'+s.id+'"'+(actor()===s.id?' selected':'')+'>'+esc(s.name)+'</option>').join('') +
         '</select></div>' +
-      '<div class="side-foot"><span>試作版 v5.5</span><span id="syncst"></span>' +
+      '<div class="side-foot"><span>試作版 v5.6</span><span id="syncst"></span>' +
         '<button onclick="toggleTheme()" title="表示切替">◐</button></div>' +
     '</aside>' +
     '<div class="main">' +
@@ -2283,7 +2294,7 @@ function viewBoard(){
         '<div class="todo rowlink2" onclick="openJob(\''+j.id+'\')" title="タップして開く"><div class="bd"><div class="ttl">'+esc(j.customer)+' — '+esc(j.title)+'</div>' +
         '<div class="meta"><span class="tag '+(PRIOS[j.prio]||'n')+'">'+esc(j.prio)+'</span>' +
         '<span class="tag n" style="background:'+jcatColor(j.cat)+'22;color:'+jcatColor(j.cat)+'">'+esc(jcatName(j.cat))+'</span>' +
-        '<span>'+esc(j.address||'住所未登録')+'</span></div></div>' +
+        '<span>'+(addrLink(j.address)||'住所未登録')+'</span></div></div>' +
         '<div class="acts" onclick="event.stopPropagation()">' +
         '<button class="btn sm pri" onclick="openSch(null,\''+j.id+'\')">予定を作る</button></div></div>').join('') + '</div>'
         : '<div class="empty">未割り当ての受付はありません</div>') +
@@ -2496,7 +2507,7 @@ function openStat(kind){
       '<span class="tag '+(PRIOS[j.prio]||'n')+'">'+esc(j.prio)+'</span>' +
       '<span class="tag n" style="background:'+jcatColor(j.cat)+'22;color:'+jcatColor(j.cat)+'">'+esc(jcatName(j.cat))+'</span>' +
       '<span class="tag n">'+esc(j.status)+'</span>' +
-      (j.address?'<span>📍'+esc(j.address)+'</span>':'') + '</div></div>' +
+      (j.address?'<span>📍'+addrLink(j.address)+'</span>':'') + '</div></div>' +
       '<div class="acts"><button class="btn sm" onclick="closeM();openJob(\''+j.id+'\')">編集</button>' +
       '<button class="btn sm pri" onclick="closeM();openSch(null,\''+j.id+'\')">予定を作る</button></div></div>').join('')
       : '<div class="empty">未割り当ての受付はありません</div>';
@@ -2983,7 +2994,7 @@ function jobRow(j){
   if(!flags.length && OPEN_STAGES.indexOf(j.status)>=0) flags.push('<span class="tag g">順調</span>');
   return '<tr class="rowlink" onclick="openJob(\''+j.id+'\')" title="タップして開く"><td><code style="font-size:11.5px;color:var(--tx-3)">'+esc(j.code)+'</code></td>' +
     '<td style="white-space:nowrap;font-size:12px" title="受付日（データ作成日）">'+(esc(jCreated(j))||'—')+'</td>' +
-    '<td><b>'+esc(j.customer)+'</b><br><span style="font-size:11.5px;color:var(--tx-3)">'+esc(j.address)+'</span></td>' +
+    '<td><b>'+esc(j.customer)+'</b><br><span style="font-size:11.5px;color:var(--tx-3)">'+addrLink(j.address)+'</span></td>' +
     '<td>'+esc(j.title)+(tds.length?'<br><span class="tag n">ToDo '+tds.filter(t=>!t.done).length+'/'+tds.length+'</span>':'')+'</td>' +
     '<td><span class="tag" style="background:'+STAGE_COLOR[j.status]+'22;color:'+STAGE_COLOR[j.status]+'">'+esc(j.status)+'</span></td>' +
     '<td>'+((j.owners||[]).length?avatars(j.owners):'<span class="tag n">未定</span>')+'</td>' +
@@ -3191,7 +3202,7 @@ function jobBand(jobId){
   return '<div class="jband"><div class="jb-t"><b>'+esc(j.customer||'（顧客名なし）')+'</b>' +
       '<span>'+esc(j.code||'')+'　'+esc(j.title||'')+'</span>' +
       (j.phone ? '<span>☎ '+esc(j.phone)+'</span>' : '') +
-      (j.address ? '<span>'+esc(j.address)+'</span>' : '') + '</div>' +
+      (j.address ? '<span>'+addrLink(j.address)+'</span>' : '') + '</div>' +
     '<div class="jb-b">'+telBtn(j.phone)+mapBtn(j.address) +
       '<button type="button" class="btn sm" onclick="navGo(\'openJob\',\''+j.id+'\')">案件を開く</button></div></div>';
 }
@@ -3574,6 +3585,13 @@ function viewCfg(){
 
     adminCfgHtml() +
 
+    '<section class="panel"><header><h2>ANDPADチャットへの投稿</h2></header><div class="pad" style="display:flex;flex-direction:column;gap:10px">' +
+      '<div class="f"><label>投稿先のチャット名</label>' +
+        '<input value="'+esc(apName())+'" onchange="DB.cfg.apName=this.value.trim();save();render()"></div>' +
+      '<div class="f"><label>投稿先チャットのURL（ANDPADでそのチャットを開いたときのアドレス）</label>' +
+        '<input value="'+esc(DB.cfg.apUrl||'')+'" placeholder="https://..." onchange="DB.cfg.apUrl=this.value.trim();save();toast(\'保存しました\')"></div>' +
+      '<span class="hintline">新しい受付を保存したとき、または案件を開いて「ANDPADへ投稿」を押したときに、氏名・住所・電話・内容をコピーしてこのチャットを開きます。開いたチャットに貼り付けて送信してください。URLが空のときはコピーだけ行います。</span>' +
+     '</div></section>' +
     '<section class="panel"><header><h2>担当者</h2><div class="sp"></div>' +
       '<button class="btn sm" onclick="addStaff()">＋ 追加</button></header>' +
       '<table><thead><tr><th>並び</th><th>名前（表示）</th><th>氏名</th><th>メールアドレス</th><th>色</th><th>状態</th><th></th></tr></thead><tbody>' +
@@ -4109,6 +4127,7 @@ function drawJob(){
     (tab==='info' ? jobTabInfo() : tab==='tree' ? jobTabTree() : tab==='money' ? jobTabMoney(paid, bal) : jobTabNote()),
     (M.id ? '<button class="btn dg" onclick="delJob()">'+(canDel('jobs')?'削除':'削除を依頼')+'</button>' : '') +
     (M.id ? '<button class="btn" onclick="openToTodo()">ToDoを作成</button>' : '') +
+    (M.id ? '<button class="btn" onclick="apPost(M)" title="'+esc(apName())+' に投稿する文をコピーして、チャットを開きます">ANDPADへ投稿</button>' : '') +
     '<div class="sp"></div><button class="btn" onclick="askClose()">キャンセル</button>' +
     '<button class="btn pri" onclick="saveJob()">保存</button>', true);
 }
@@ -4122,7 +4141,7 @@ function jobTabInfo(){
     f('顧客・現場名','<input value="'+esc(M.customer)+'" oninput="M.customer=this.value;drawJobLinks()" placeholder="例）○○マンション 203号室">') +
     f('住所','<div style="display:flex;gap:6px">' +
       '<input style="flex:1;min-width:0" value="'+esc(M.address)+'" oninput="M.address=this.value;drawJobLinks()" placeholder="山口県下関市...">' +
-      '<span id="mapbtn">'+mapBtn(M.address)+'</span></div>') +
+      '<span id="mapbtn">'+mapBtn(M.address)+'</span></div><div id="mapline">'+mapLine(M.address)+'</div>') +
     '<div class="grid2">' +
       f('電話番号','<div style="display:flex;gap:6px">' +
         '<input style="flex:1;min-width:0" value="'+esc(M.phone)+'" oninput="M.phone=this.value;drawJobLinks()">' +
@@ -4159,6 +4178,7 @@ function jobTabInfo(){
 /* 住所・電話を打ち替えたらリンクも更新（画面全体は描き直さない） */
 function drawJobLinks(){
   const a = document.getElementById('mapbtn'); if(a) a.innerHTML = mapBtn(M.address);
+  const ml = document.getElementById('mapline'); if(ml) ml.innerHTML = mapLine(M.address);
   const t = document.getElementById('telbtn'); if(t) t.innerHTML = telBtn(M.phone);
   const c = document.getElementById('custcand'); if(c) c.innerHTML = custCand();
 }
@@ -4248,8 +4268,42 @@ function saveJob(){
        '内容：' + (M.detail||'—'),
        '責任者：' + ((M.owners||[]).length ? whoNames(M.owners) : '未定'),
        '', '登録者：' + actorName(), '受付№：' + M.code].join('\n'));
+    AP_NEW = M;
   }
   save(); closeM(); render(); toast('保存しました');
+  if(AP_NEW){ const nj = AP_NEW; AP_NEW = null;
+    if(confirm('ANDPADのチャット「'+apName()+'」に、この受付を投稿しますか？\n\n（投稿文をコピーしてチャットを開きます。貼り付けて送信してください）')) apPost(nj); }
+}
+/* ============================================================
+   v5.6：ANDPADチャットへの投稿（半自動）
+   氏名・住所・電話・内容の投稿文を作ってコピーし、投稿先のチャットを開く。送信は人が行う
+   ============================================================ */
+let AP_NEW = null;
+const apName = () => (DB.cfg.apName||'').trim() || '金剛住機 修理 ' + new Date().getFullYear() + '年';
+function apText(j){
+  return ['【新規受付】' + (j.code||''),
+    '氏名：' + (j.customer||'—') + ' 様',
+    '住所：' + (j.address||'—'),
+    '電話：' + (j.phone||'—'),
+    '内容：' + [j.title, j.detail].filter(x => (x||'').trim()).join('／')].join('\n');
+}
+function apCopy(text){
+  const fallback = () => { try{
+      const ta = document.createElement('textarea'); ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.focus(); ta.select(); const ok = document.execCommand('copy'); ta.remove(); return ok;
+    }catch(e){ return false; } };
+  if(navigator.clipboard && navigator.clipboard.writeText) return navigator.clipboard.writeText(text).then(() => true, fallback);
+  return Promise.resolve(fallback());
+}
+function apPost(j){
+  if(!j) return;
+  const text = apText(j), url = (DB.cfg.apUrl||'').trim();
+  apCopy(text).then(ok => {
+    if(!ok){ prompt('自動でコピーできませんでした。下の文をコピーして、ANDPADのチャットに貼り付けてください。', text); return; }
+    toast(url ? '投稿文をコピーしました。開いたチャットに貼り付けて送信してください'
+              : '投稿文をコピーしました。設定の「ANDPADチャットへの投稿」にURLを入れると、チャットも自動で開きます');
+  });
+  if(/^https?:\/\//i.test(url)) window.open(url, '_blank');   /* クリック直後に開く（ポップアップ遮断を避ける） */
 }
 /* ---------- 入金の登録（案件モーダル内） ---------- */
 let JOB_BACK = null, P = null;
@@ -4453,7 +4507,7 @@ function drawSch(){
       (M.allDay?'':'<button class="btn sm pri" onclick="calcNow()">この住所で計算</button>')+'</h4>' +
       f('現場の住所','<div style="display:flex;gap:6px">' +
         '<input id="ad" style="flex:1;min-width:0" value="'+esc(M.address)+'" oninput="M.address=this.value;drawSchLink()">' +
-        '<span id="schmap">'+mapBtn(M.address)+'</span></div>') +
+        '<span id="schmap">'+mapBtn(M.address)+'</span></div><div id="schmapline">'+mapLine(M.address)+'</div>') +
       (M.allDay ? '' : '<div class="grid2">' +
         f('往路（分）','<input id="t_out" type="number" min="0" value="'+(M.out|0)+'" onchange="M.out=+this.value||0;drawTime()">') +
         f('復路（分）','<input id="t_back" type="number" min="0" value="'+(M.back|0)+'" onchange="M.back=+this.value||0;drawTime()">') +
@@ -4544,7 +4598,8 @@ function drawTime(skip){
 }
 function bumpEnd(m){ setEnd(toHM(clamp(toMin(M.end) + m, 0, 1439))); }
 
-function drawSchLink(){ const e = document.getElementById('schmap'); if(e) e.innerHTML = mapBtn(M.address); }
+function drawSchLink(){ const e = document.getElementById('schmap'); if(e) e.innerHTML = mapBtn(M.address);
+  const l = document.getElementById('schmapline'); if(l) l.innerHTML = mapLine(M.address); }
 function schWho(id){ M.who = togWho(M.who, id); drawSch(); }
 function syncJob(){
   const j = M.jobId ? jobById(M.jobId) : null;
@@ -5006,7 +5061,7 @@ function wizDone(){
    ・置いてあるファイルが新しくなったら、下に「更新する」ボタンを出す
    ・保存してある予定・ToDo・名前・同期設定はそのまま残る
    ============================================================ */
-const APP_VER = '5.5';
+const APP_VER = '5.6';
 let NEWVER = '';
 function paintUpd(){
   let el = document.getElementById('updbar');
